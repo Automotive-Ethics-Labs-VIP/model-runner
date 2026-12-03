@@ -97,7 +97,7 @@ def cmd_run(args):
     run_args[run_args.index("--model") + 1] = model.hf_id
     run_args += ["--revision", model.revision]
     jobs = []
-    model.local_path = resolver.local_snapshot(model)
+    model.local_path = resolver.local_snapshot(model, slurm.hf_home())   # the cache the jobs will read
     if model.local_path is None:
         jobs.append(("download", slurm.download_job(model)))
     jobs.append(("run", slurm.run_job(model, os.path.abspath(args.out), run_args,

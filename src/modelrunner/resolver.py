@@ -142,25 +142,35 @@ def resolve(name, engine=None, allow_remote_code=False, offline=False, hub=None,
     return m
 
 
-def cache_dir():
+def cache_dir(hf_home=None):
+    """The hub cache: under hf_home if given (the folder the jobs use), else huggingface_hub's own setting."""
+    if hf_home:
+        return os.path.join(hf_home, "hub")
     from huggingface_hub.constants import HF_HUB_CACHE
     return HF_HUB_CACHE
 
 
-def local_snapshot(m):
-    """Path of a downloaded snapshot of m (at m.revision, or the only/newest one), or None."""
-    folder = os.path.join(cache_dir(), "models--" + m.hf_id.replace("/", "--"), "snapshots")
+def _has_weights(path):
+    return any(n.endswith(".safetensors") for n in os.listdir(path))
+
+
+def local_snapshot(m, hf_home=None):
+    """Path of a downloaded snapshot of m (at m.revision, or the newest one), or None.
+
+    A snapshot counts only if it holds weights: looking up a model's config leaves a snapshot folder
+    with just the small files in it, and that must not pass for a download."""
+    folder = os.path.join(cache_dir(hf_home), "models--" + m.hf_id.replace("/", "--"), "snapshots")
     if not os.path.isdir(folder):
         return None
-    if m.revision and os.path.isdir(os.path.join(folder, m.revision)):
-        return os.path.join(folder, m.revision)
-    snaps = sorted((os.path.getmtime(os.path.join(folder, s)), s) for s in os.listdir(folder))
+    if m.revision:
+        path = os.path.join(folder, m.revision)
+        return path if os.path.isdir(path) and _has_weights(path) else None
+    snaps = sorted((os.path.getmtime(os.path.join(folder, s)), s) for s in os.listdir(folder)
+                   if _has_weights(os.path.join(folder, s)))
     if not snaps:
         return None
-    if m.revision is None:
-        m.revision = snaps[-1][1]
-        return os.path.join(folder, snaps[-1][1])
-    return None
+    m.revision = snaps[-1][1]
+    return os.path.join(folder, snaps[-1][1])
 
 
 def download(m):

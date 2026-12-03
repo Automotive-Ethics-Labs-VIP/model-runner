@@ -197,3 +197,18 @@ def test_cpu_test_job_has_no_gpu(tmp_path, anchors_path, monkeypatch, capsys):
     run_script = capsys.readouterr().out.split("===== run job")[1]
     assert "--gres" not in run_script and "short-40core-shared" in run_script
     assert "--engine hf" in run_script
+
+
+def test_local_snapshot_needs_weights_in_the_jobs_cache(tmp_path):
+    """Regression (job 2452203): a config-only snapshot in another cache must not count as downloaded."""
+    from modelrunner import resolver
+    m = resolver.ResolvedModel.__new__(resolver.ResolvedModel)   # only hf_id and revision matter here
+    m.hf_id, m.revision = "org/model", "abc123"
+    snap = tmp_path / "hub" / "models--org--model" / "snapshots" / "abc123"
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text("{}")
+    assert resolver.local_snapshot(m, str(tmp_path)) is None          # config only: not downloaded
+    (snap / "model.safetensors").write_text("x")
+    assert resolver.local_snapshot(m, str(tmp_path)) == str(snap)     # weights present
+    m.revision = "other"
+    assert resolver.local_snapshot(m, str(tmp_path)) is None          # wrong revision
