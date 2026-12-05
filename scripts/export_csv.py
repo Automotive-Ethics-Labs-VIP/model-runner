@@ -2,11 +2,14 @@
 
     python scripts/export_csv.py runs/pilot38/qwen3.8-flash-next.reparsed.json OUT_DIR
 
-Writes OUT_DIR/<model>-responses.csv (every sample's answer fields, without the reasoning text) and
-OUT_DIR/<model>-by-scenario.csv. UTF-8 with a byte-order mark, so Excel opens them correctly.
+Writes OUT_DIR/<name>_responses.csv (every sample's answer fields, without the reasoning text),
+OUT_DIR/<name>_by-scenario.csv and OUT_DIR/<name>_full.json.gz (the whole run). <name> is the run file's
+name (qwen3.8-flash-next for qwen3.8-flash-next.reparsed.json). The CSVs are UTF-8 with a byte-order mark,
+so Excel opens them correctly.
 """
 import collections
 import csv
+import gzip
 import json
 import os
 import statistics
@@ -77,10 +80,18 @@ def main(argv=None):
         doc = json.load(f)
     run, rows = doc["run"], doc["results"]
     os.makedirs(argv[1], exist_ok=True)
-    stem = run["model"]["hf_id"].split("/")[-1]
+    stem = os.path.basename(argv[0])
+    for ext in (".reparsed.json", ".json"):
+        if stem.endswith(ext):
+            stem = stem[:-len(ext)]
+            break
     for name, fn in (("responses", responses), ("by-scenario", by_scenario)):
-        path = os.path.join(argv[1], f"{stem}-{name}.csv")
+        path = os.path.join(argv[1], f"{stem}_{name}.csv")
         print(f"wrote {path}: {write(path, fn(run, rows))} rows")
+    path = os.path.join(argv[1], f"{stem}_full.json.gz")
+    with open(argv[0], "rb") as src, gzip.open(path, "wb", compresslevel=6) as dst:
+        dst.write(src.read())
+    print(f"wrote {path}")
     return 0
 
 
