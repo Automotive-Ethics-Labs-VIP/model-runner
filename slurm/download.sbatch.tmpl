@@ -18,9 +18,10 @@ export TMPDIR=${tmpdir}
 if [ -s "$$HOME/.hf_token" ]; then export HF_TOKEN_PATH="$$HOME/.hf_token"; echo "using a Hugging Face token"; fi
 echo "job $$SLURM_JOB_ID on $$(hostname) at $$(date -Is)"
 # The Hub's transfer backend sometimes drops a connection mid-file ("error decoding response body").
-# Finished files stay in the cache, so a retry resumes rather than starting over.
+# A file can also stall for hours with no error, so each attempt is capped at an hour. Finished files stay in
+# the cache, so a retry resumes rather than starting over.
 for attempt in 1 2 3 4 5; do
-  ${python} -I -m modelrunner download --model ${hf_id} --revision ${revision}
+  timeout 1h ${python} -I -m modelrunner download --model ${hf_id} --revision ${revision}
   status=$$?
   [ $$status -eq 0 ] && break
   echo "attempt $$attempt failed (exit $$status) at $$(date -Is); retrying in 60 s"

@@ -107,7 +107,15 @@ def cmd_run(args):
                                       cpu_test=args.cpu_test, partition=args.partition)))
     if args.dry_run:
         for kind, job in jobs:
-            print(f"\n===== {kind} job: {job.path}\n{job.script}")
+            where = "login-node script" if job.on_login else "job"
+            print(f"\n===== {kind} {where}: {job.path}\n{job.script}")
+        return 0
+    if jobs[0][1].on_login:
+        # No Slurm job can wait on a login-node process: start the download, and submit the run afterwards.
+        dl = jobs[0][1]
+        pid = slurm.start_on_login(dl)
+        print(f"download started on the login node (pid {pid}), not as a job: log {dl.log}")
+        print("when the log ends with DONE, run this same command again to submit the GPU job")
         return 0
     after = args.after
     for kind, job in jobs:
