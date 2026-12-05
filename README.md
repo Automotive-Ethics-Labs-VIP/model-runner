@@ -117,7 +117,9 @@ cache, because the 20 GB per-user quota covers all of `/lustre`. Things learned 
 The pilot, per model:
 
 ```
-modelrunner run --input data/pilot38.json --model qwen3.8-flash-next --template decision_v2   --n-samples 30 --temperature 0.7 --top-p 1.0 --max-new-tokens 30000   --out $P/runs/pilot38/qwen3.8-flash-next.json --partition h200x8 --time 06:00:00
+modelrunner run --input data/pilot38.json --model qwen3.8-flash-next --template decision_v2 \
+  --n-samples 30 --temperature 0.7 --top-p 1.0 --max-new-tokens 30000 \
+  --out $P/runs/pilot38/qwen3.8-flash-next.json --partition h200x8 --time 06:00:00
 ```
 
 ## Layout
