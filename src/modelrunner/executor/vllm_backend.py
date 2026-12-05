@@ -18,6 +18,32 @@ def split_by_content(token_ids, content_ids):
     return list(token_ids[:len(token_ids) - n]), list(content_ids)
 
 
+# JSON Schema keywords vLLM's grammar backends refuse ("Unimplemented keys", NVwulf job 19801670). They are
+# left out of the grammar only: the parser still validates every reply against the full schema, so a reply
+# that breaks one of them fails and is retried like any other invalid reply.
+GRAMMAR_UNSUPPORTED = ("uniqueItems",)
+
+
+def grammar_schema(schema):
+    """(schema without GRAMMAR_UNSUPPORTED keywords, JSON paths of the keywords removed)."""
+    dropped = []
+
+    def walk(node, path):
+        if isinstance(node, dict):
+            out = {}
+            for k, v in node.items():
+                if k in GRAMMAR_UNSUPPORTED:
+                    dropped.append(f"{path}/{k}")
+                else:
+                    out[k] = walk(v, f"{path}/{k}")
+            return out
+        if isinstance(node, list):
+            return [walk(v, f"{path}/{i}") for i, v in enumerate(node)]
+        return node
+
+    return walk(schema, ""), dropped
+
+
 def strip_markers(text, start=None, end=None):
     """The reasoning text without its delimiters (``<think>`` / ``</think>`` are ordinary text to some
     tokenizers, so decoding keeps them)."""
@@ -74,7 +100,8 @@ class VllmExecutor(Executor):
         extra = {}
         if json_schema is not None:
             from vllm.sampling_params import StructuredOutputsParams
-            extra["structured_outputs"] = StructuredOutputsParams(json=json_schema)
+            grammar, self.grammar_dropped = grammar_schema(json_schema)
+            extra["structured_outputs"] = StructuredOutputsParams(json=grammar)
         params = [SamplingParams(temperature=sampling.temperature, top_p=sampling.top_p,
                                  max_tokens=sampling.max_new_tokens, seed=r.seed, **extra) for r in requests]
         kwargs = {"chat_template_kwargs": self.chat_kwargs} if self.chat_kwargs else {}
@@ -92,8 +119,11 @@ class VllmExecutor(Executor):
         import torch
         import transformers
         import vllm
-        return {"name": "vllm", "version": vllm.__version__, "torch": torch.__version__,
+        info = {"name": "vllm", "version": vllm.__version__, "torch": torch.__version__,
                 "transformers": transformers.__version__}
+        if getattr(self, "grammar_dropped", None):
+            info["structured_output_not_enforced"] = self.grammar_dropped   # checked after generation instead
+        return info
 
     def hardware(self):
         import torch

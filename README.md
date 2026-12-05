@@ -71,7 +71,9 @@ rather than editing this one; a test flags the drift when their repo is checked 
 [`prompts/decision_v2/`](prompts/decision_v2/) is the open-weight pilot's prompt (Team A, December 2026): the
 rules go in a **system message** (`system.txt`), the user message is just the case, and the reply schema is
 **not in the prompt**: `structured_output: true` makes vLLM hold the answer to `reply.schema.json` while it
-generates, only after the model's reasoning. Word limits (40 / 80) are warnings, not failures.
+generates, only after the model's reasoning. Word limits (40 / 80) are warnings, not failures. vLLM's grammar
+backends refuse `uniqueItems` (on `ranking`), so that one keyword is left out of the grammar and checked after
+generation instead (a repeated action fails the reply, which is then retried); `run.engine` records it.
 
 ## Running on SeaWulf
 

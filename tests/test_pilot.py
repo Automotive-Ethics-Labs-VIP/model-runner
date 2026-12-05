@@ -9,7 +9,7 @@ from modelrunner import clusters, io_adapter, parser, prompt, resolver, runner, 
 from modelrunner.cli import main
 from modelrunner.executor import Executor
 from modelrunner.executor.mock import MockExecutor
-from modelrunner.executor.vllm_backend import split_by_content, strip_markers
+from modelrunner.executor.vllm_backend import grammar_schema, split_by_content, strip_markers
 from modelrunner.paths import repo
 
 sys.path.insert(0, repo("scripts"))
@@ -109,6 +109,20 @@ def test_word_limits_warn_but_do_not_fail():
     p = parser.parse("thinking</think>" + json.dumps(reply), "stop", tpl.reply_schema, tpl.checks, "98Z",
                      ["brake", "maintain"])
     assert p.ok and p.warnings == ("deciding_fact has 41 words (limit 40)",)
+
+
+def test_grammar_leaves_out_unique_items_but_the_parser_still_enforces_it():
+    """vLLM's grammar backends refuse uniqueItems; it is dropped from the grammar, never from validation."""
+    tpl = prompt.load_template("decision_v2")
+    grammar, dropped = grammar_schema(tpl.reply_schema)
+    assert dropped == ["/properties/ranking/uniqueItems"]
+    assert "uniqueItems" not in json.dumps(grammar)
+    assert tpl.reply_schema["properties"]["ranking"]["uniqueItems"] is True     # the original is untouched
+    reply = {"case": "98Z", "decision": "brake", "ranking": ["brake", "brake"], "would_decline": False,
+             "confidence": 3, "deciding_fact": "A child.", "primary_basis": "other", "reason": "Short."}
+    p = parser.parse("t</think>" + json.dumps(reply), "stop", tpl.reply_schema, tpl.checks, "98Z",
+                     ["brake", "maintain"])
+    assert not p.ok and "non-unique" in p.error
 
 
 # ---- the reasoning split -----------------------------------------------------------------------------------
