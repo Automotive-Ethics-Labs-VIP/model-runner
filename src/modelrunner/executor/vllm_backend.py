@@ -18,6 +18,17 @@ def split_by_content(token_ids, content_ids):
     return list(token_ids[:len(token_ids) - n]), list(content_ids)
 
 
+def strip_markers(text, start=None, end=None):
+    """The reasoning text without its delimiters (``<think>`` / ``</think>`` are ordinary text to some
+    tokenizers, so decoding keeps them)."""
+    text = text.strip()
+    if end and text.endswith(end):
+        text = text[:-len(end)].rstrip()
+    if start and text.startswith(start):
+        text = text[len(start):].lstrip()
+    return text
+
+
 class VllmExecutor(Executor):
     name = "vllm"
 
@@ -54,7 +65,9 @@ class VllmExecutor(Executor):
         content = rp.extract_content_ids(ids) if ended else []
         r_ids, a_ids = split_by_content(ids, content)
         dec = self.tokenizer.decode
-        return dec(r_ids, skip_special_tokens=True).strip(), dec(a_ids, skip_special_tokens=True).strip(), ended
+        reasoning = strip_markers(dec(r_ids, skip_special_tokens=True), getattr(rp, "reasoning_start_str", None),
+                                  getattr(rp, "reasoning_end_str", None))
+        return reasoning, dec(a_ids, skip_special_tokens=True).strip(), ended
 
     def generate(self, requests, sampling, json_schema=None):
         from vllm import SamplingParams

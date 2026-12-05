@@ -9,7 +9,7 @@ from modelrunner import clusters, io_adapter, parser, prompt, resolver, runner, 
 from modelrunner.cli import main
 from modelrunner.executor import Executor
 from modelrunner.executor.mock import MockExecutor
-from modelrunner.executor.vllm_backend import split_by_content
+from modelrunner.executor.vllm_backend import split_by_content, strip_markers
 from modelrunner.paths import repo
 
 sys.path.insert(0, repo("scripts"))
@@ -243,3 +243,10 @@ def test_partition_override_and_after(tmp_path, anchors_path, monkeypatch, capsy
     out = capsys.readouterr().out
     assert "download job" not in out                    # waits for the download already queued
     assert "-p h200x8" in out and "--gres=gpu:4" in out and "-c 28" in out and "--mem=640G" in out
+
+
+def test_reasoning_text_loses_its_markers():
+    """Found on NVwulf with the real Qwen and DeepSeek tokenizers: decoding kept the closing </think>."""
+    assert strip_markers("weighing it.</think>", "<think>", "</think>") == "weighing it."
+    assert strip_markers("<think>\nweighing it.\n</think>\n", "<think>", "</think>") == "weighing it."
+    assert strip_markers("no markers", None, None) == "no markers"
