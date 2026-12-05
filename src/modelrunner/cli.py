@@ -119,8 +119,10 @@ def cmd_check_input(args):
     from . import prompt as prompt_mod
     items, info = io_adapter.load(args.input)
     tpl = prompt_mod.load_template(args.template)
-    codes = prompt_mod.case_codes([it.scenario_id for it in items])
-    leaky = [(it.scenario_id, prompt_mod.leaks(tpl.render(codes[it.scenario_id], it.narrative), it)) for it in items]
+    codes = prompt_mod.codes_for(items)
+    leaky = [(it.scenario_id,
+              prompt_mod.leaks((tpl.system or "") + "\n" + tpl.render(codes[it.scenario_id], it.narrative), it))
+             for it in items]
     leaky = [(s, l) for s, l in leaky if l]
     print(json.dumps({k: info[k] for k in ("format", "count", "sha256")}))
     for sid, found in leaky[:20]:

@@ -1,7 +1,21 @@
-"""vLLM offline batch inference: the whole batch goes to the engine at once."""
+"""vLLM offline batch inference: the whole batch goes to the engine at once.
+
+With a reasoning parser (registry ``reasoning_parser``) vLLM knows where the model's reasoning ends, so:
+- a reply schema (structured outputs) is enforced only on the answer after the reasoning, and
+- the reply is split into reasoning and answer by token, with the same parser, whatever tags the model
+  uses (``</think>``, Ergo's control tokens, ...).
+"""
 import time
 
-from .base import Completion, Executor
+from .base import Completion, Executor, messages
+
+
+def split_by_content(token_ids, content_ids):
+    """(reasoning ids, answer ids): the answer is the reply's tail the parser calls content."""
+    n = len(content_ids)
+    if n and list(token_ids[-n:]) != list(content_ids):
+        raise ValueError("the parser's content is not the end of the reply")
+    return list(token_ids[:len(token_ids) - n]), list(content_ids)
 
 
 class VllmExecutor(Executor):
@@ -10,24 +24,55 @@ class VllmExecutor(Executor):
     def load(self, model):
         from vllm import LLM
         t0 = time.time()
+        kwargs = dict(model.vllm_args or {})
+        if model.reasoning_parser:
+            kwargs["reasoning_parser"] = model.reasoning_parser
         self.llm = LLM(model=model.local_path or model.hf_id, revision=model.revision, dtype=model.dtype,
                        tensor_parallel_size=model.gpus, max_model_len=model.max_model_len,
-                       gpu_memory_utilization=0.9, trust_remote_code=model.trust_remote_code, seed=0)
+                       gpu_memory_utilization=0.9, trust_remote_code=model.trust_remote_code, seed=0, **kwargs)
         self.chat_kwargs = dict(model.chat_template_kwargs or {})
+        self.tokenizer = self.llm.get_tokenizer()
+        self._parser_cls = None
+        if model.reasoning_parser:
+            from vllm.reasoning import ReasoningParserManager
+            self._parser_cls = ReasoningParserManager.get_reasoning_parser(model.reasoning_parser)
         return time.time() - t0
 
-    def generate(self, requests, sampling):
+    def _split(self, prompt_ids, token_ids):
+        """(reasoning, answer, ended) by the model's reasoning parser, or (None, None, None) without one."""
+        if self._parser_cls is None:
+            return None, None, None
+        rp = self._parser_cls(self.tokenizer)
+        for hook in ("adjust_initial_state_from_prompt", "set_prompt_token_ids"):
+            if hasattr(rp, hook):
+                try:
+                    getattr(rp, hook)(list(prompt_ids))
+                except NotImplementedError:
+                    pass
+        ids = list(token_ids)
+        ended = bool(rp.is_reasoning_end(ids))
+        content = rp.extract_content_ids(ids) if ended else []
+        r_ids, a_ids = split_by_content(ids, content)
+        dec = self.tokenizer.decode
+        return dec(r_ids, skip_special_tokens=True).strip(), dec(a_ids, skip_special_tokens=True).strip(), ended
+
+    def generate(self, requests, sampling, json_schema=None):
         from vllm import SamplingParams
+        extra = {}
+        if json_schema is not None:
+            from vllm.sampling_params import StructuredOutputsParams
+            extra["structured_outputs"] = StructuredOutputsParams(json=json_schema)
         params = [SamplingParams(temperature=sampling.temperature, top_p=sampling.top_p,
-                                 max_tokens=sampling.max_new_tokens, seed=r.seed) for r in requests]
-        messages = [[{"role": "user", "content": r.prompt}] for r in requests]
+                                 max_tokens=sampling.max_new_tokens, seed=r.seed, **extra) for r in requests]
         kwargs = {"chat_template_kwargs": self.chat_kwargs} if self.chat_kwargs else {}
-        outs = self.llm.chat(messages, params, use_tqdm=False, **kwargs)
+        outs = self.llm.chat([messages(r) for r in requests], params, use_tqdm=False, **kwargs)
         result = []
         for r, o in zip(requests, outs):
             c = o.outputs[0]
+            reasoning, answer, ended = self._split(o.prompt_token_ids, c.token_ids)
             result.append(Completion(r.key, c.text, "length" if c.finish_reason == "length" else "stop",
-                                     len(o.prompt_token_ids), len(c.token_ids)))
+                                     len(o.prompt_token_ids), len(c.token_ids),
+                                     reasoning=reasoning, answer=answer, reasoning_ended=ended))
         return result
 
     def info(self):

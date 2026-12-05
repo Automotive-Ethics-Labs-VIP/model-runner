@@ -77,6 +77,8 @@
             "parse_failed": {"type": "integer"},
             "first_attempt_ok": {"type": "integer", "description": "Parsed without a retry. The honest parse rate."},
             "truncated": {"type": "integer", "description": "Final replies that hit max_new_tokens"},
+            "no_reasoning": {"type": "integer", "description": "Final replies with no reasoning text; 0 when reasoning is meant to be on"},
+            "with_warnings": {"type": "integer", "description": "Final replies with at least one warning"},
             "completion_tokens": {"type": "integer", "description": "Over every attempt"}
           }
         }
@@ -94,7 +96,9 @@
           "case_code": {"type": "string", "description": "The opaque code the model saw instead of the id; unique within the run"},
           "sample_index": {"type": "integer", "minimum": 0},
           "raw_response": {"type": "string", "description": "The final attempt's full reply, thinking included"},
-          "thinking": {"type": ["string", "null"], "description": "Text before </think>, if any"},
+          "thinking": {"type": ["string", "null"], "description": "The reasoning before the answer, if any (split by the engine's reasoning parser, or at </think>)"},
+          "answer": {"type": ["string", "null"], "description": "The reply after the reasoning: what the JSON was read from"},
+          "warnings": {"type": "array", "items": {"type": "string"}, "description": "What the prompt asked for that does not fail a reply, e.g. a field over its word limit"},
           "parsed": {"type": ["object", "null"], "description": "The reply's JSON object (even if it failed validation)"},
           "parse_ok": {"type": "boolean", "description": "True when parsed matches the template's reply schema and fits the scenario (case code, possible actions)"},
           "parse_error": {"type": ["string", "null"]},

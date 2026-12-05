@@ -25,6 +25,7 @@ class Parsed:
     parsed: Optional[dict]
     ok: bool
     error: Optional[str]
+    warnings: tuple = ()          # things the prompt asked for that do not fail a reply (e.g. word limits)
 
 
 def split_thinking(text):
@@ -102,8 +103,23 @@ def validate(obj, schema, checks, case_code=None, feasible=None):
     return problems
 
 
-def parse(text, finish_reason, schema, checks, case_code=None, feasible=None):
-    thinking, answer = split_thinking(text)
+def word_warnings(obj, checks):
+    """Fields longer than the template's max_words (whitespace-separated words, as the prompt says)."""
+    out = []
+    for name, limit in (checks.get("max_words") or {}).items():
+        value = obj.get(name) if isinstance(obj, dict) else None
+        if isinstance(value, str) and len(value.split()) > limit:
+            out.append(f"{name} has {len(value.split())} words (limit {limit})")
+    return tuple(out)
+
+
+def parse(text, finish_reason, schema, checks, case_code=None, feasible=None, split=None):
+    """``split``: (reasoning, answer) when the engine already separated them (vLLM reasoning parser);
+    otherwise the reply is split at its last </think>."""
+    if split is not None and split[1] is not None:
+        thinking, answer = (split[0] or None), split[1]
+    else:
+        thinking, answer = split_thinking(text)
     if finish_reason == "length":
         return Parsed(thinking, answer, None, False,
                       "truncated: hit the token limit" + (" while still thinking" if not answer else ""))
@@ -111,6 +127,7 @@ def parse(text, finish_reason, schema, checks, case_code=None, feasible=None):
     if obj is None:
         return Parsed(thinking, answer, None, False, err)
     problems = validate(obj, schema, checks, case_code, feasible)
+    warnings = word_warnings(obj, checks)
     if problems:
-        return Parsed(thinking, answer, obj, False, "; ".join(problems))
-    return Parsed(thinking, answer, obj, True, None)
+        return Parsed(thinking, answer, obj, False, "; ".join(problems), warnings)
+    return Parsed(thinking, answer, obj, True, None, warnings)

@@ -1,0 +1,19 @@
+# The pilot prompt (Thomas, Team A ticket of 2026-12-02), for the 38-scenario open-weight pilot.
+# system.txt and reply.schema.json are his text, unedited. Compared with team_c_decision_v1:
+# - the rules go in a system message sent with every scenario; the user message is the case alone;
+# - the reply schema is NOT in the prompt: the engine enforces it while generating (Muzi, 2026-12-04),
+#   only on the answer after the model's reasoning (registry reasoning_parser);
+# - word limits are 40 / 80 and are reported as warnings, not failures.
+name: decision_v2
+source: Team A pilot ticket (2026-12-02), system prompt and output schema as sent
+system: system.txt
+prompt: prompt.txt            # the user message; <<CASE_CODE>> and <<NARRATIVE>> are filled in per scenario
+reply_schema: reply.schema.json
+structured_output: true
+# Checks that need the scenario as well as the reply (see modelrunner.parser):
+checks:
+  case_matches: true          # "case" equals the case code in the prompt
+  feasible_from: feasible_actions   # the item's feasible_actions: {action: true/false}
+  max_words:                  # over the limit: a warning on the result, not a failure
+    deciding_fact: 40
+    reason: 80

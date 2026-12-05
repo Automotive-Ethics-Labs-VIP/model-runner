@@ -29,7 +29,9 @@ class MockExecutor(Executor):
     def info(self):
         return {"name": "mock", "version": "1"}
 
-    def generate(self, requests, sampling):
+    def generate(self, requests, sampling, json_schema=None):
+        # With a schema the fake model still makes its deliberate mistakes: the parser and the retries must
+        # cope with any reply, and the scenario checks (possible actions, case code) are not in the schema.
         return [self._one(r, sampling) for r in requests]
 
     def _one(self, req, sampling):

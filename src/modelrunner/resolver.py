@@ -4,7 +4,8 @@
 - Pins the revision (commit sha) and records it in every output.
 - Requires safetensors weights; refuses pickle-only repos.
 - ``trust_remote_code`` stays off unless the registry entry allows it and the user asks.
-- Sizes the job: gpus = smallest n with weights x 1.2 <= n x 80 GB x 0.9; v1 stops at one node (4 GPUs).
+- Sizes the job for the cluster it runs on (modelrunner.clusters): weights plus room for the KV cache and
+  activations (20% of the weights, at most 120 GB) must fit in n GPUs at 90%; one node at most.
 """
 import math
 import os
@@ -14,12 +15,12 @@ from typing import Optional
 
 import yaml
 
+from . import clusters
 from .paths import repo
 
-GPU_BYTES = 80e9          # A100 80GB
 GPU_USABLE = 0.9
-OVERHEAD = 1.2            # KV cache and activations, rough
-MAX_GPUS = 4              # one SeaWulf A100 node
+OVERHEAD = 1.2            # KV cache and activations, rough ...
+OVERHEAD_CAP = 120e9      # ... but a fixed amount for very large models (KV cache does not grow with weights)
 _URL = re.compile(r"^https?://huggingface\.co/([^/]+/[^/?#]+)")
 _HF_ID = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 WEIGHT_PATTERNS = ["*.safetensors", "*.json", "*.txt", "*.model", "*.tiktoken", "*.jinja"]
@@ -44,6 +45,11 @@ class ResolvedModel:
     trust_remote_code: bool = False
     local_path: Optional[str] = None
     notes: str = ""
+    reasoning_parser: Optional[str] = None   # vLLM reasoning parser: splits reasoning from the answer, and lets
+                                             # a structured-output constraint start only after the reasoning
+    vllm_args: dict = field(default_factory=dict)   # extra vllm.LLM(...) arguments (tokenizer_mode, ...)
+    python_env: Optional[str] = None         # envs/<name> under the cluster home, if not the submitting env
+    job_env: dict = field(default_factory=dict)     # extra environment variables for the GPU job
 
     def summary(self):
         size = f"{self.weights_bytes / 1e9:.1f} GB" if self.weights_bytes else "size unknown"
@@ -72,20 +78,28 @@ def normalise(name):
     return None, hf_id
 
 
-def gpus_needed(weights_bytes):
-    need = math.ceil(weights_bytes * OVERHEAD / (GPU_BYTES * GPU_USABLE))
-    return max(1, need)
+def needed_bytes(weights_bytes):
+    return weights_bytes + min(weights_bytes * (OVERHEAD - 1), OVERHEAD_CAP)
 
 
-def size_check(weights_bytes, min_gpus=None):
-    gpus = max(gpus_needed(weights_bytes), min_gpus or 1)
-    if gpus > MAX_GPUS:
-        raise ResolveError(
-            f"too big for one node: {weights_bytes / 1e9:.0f} GB of weights x {OVERHEAD} overhead = "
-            f"{weights_bytes * OVERHEAD / 1e9:.0f} GB, but one node has {MAX_GPUS} x {GPU_BYTES / 1e9:.0f} GB x "
-            f"{GPU_USABLE} usable = {MAX_GPUS * GPU_BYTES * GPU_USABLE / 1e9:.0f} GB. Multi-node runs are not supported.")
+def gpus_needed(weights_bytes, cluster=None):
+    cluster = cluster or clusters.current()
+    return max(1, math.ceil(needed_bytes(weights_bytes) / (cluster.gpu_bytes * GPU_USABLE)))
+
+
+def size_check(weights_bytes, min_gpus=None, cluster=None):
+    cluster = cluster or clusters.current()
     # tensor parallelism needs a GPU count that divides the attention heads; powers of two are safe
-    return 1 << (gpus - 1).bit_length()
+    gpus = max(gpus_needed(weights_bytes, cluster), min_gpus or 1)
+    gpus = 1 << (gpus - 1).bit_length()
+    if gpus > cluster.max_gpus:
+        n, g = cluster.max_gpus, cluster.gpu_bytes
+        raise ResolveError(
+            f"too big for one {cluster.name} node: {weights_bytes / 1e9:.0f} GB of weights + "
+            f"{(needed_bytes(weights_bytes) - weights_bytes) / 1e9:.0f} GB for the KV cache = "
+            f"{needed_bytes(weights_bytes) / 1e9:.0f} GB, but one node has {n} x {g / 1e9:.0f} GB x "
+            f"{GPU_USABLE} usable = {n * g * GPU_USABLE / 1e9:.0f} GB. Multi-node runs are not supported.")
+    return gpus
 
 
 def check_files(filenames):
@@ -107,7 +121,9 @@ def resolve(name, engine=None, allow_remote_code=False, offline=False, hub=None,
                       dtype=entry.get("dtype", "bfloat16"), engine=engine or entry.get("engine", "vllm"),
                       max_model_len=entry.get("max_model_len", 16384),
                       chat_template_kwargs=entry.get("chat_template_kwargs") or {},
-                      loader_class=entry.get("loader_class"), notes=entry.get("notes", "").strip())
+                      loader_class=entry.get("loader_class"), notes=entry.get("notes", "").strip(),
+                      reasoning_parser=entry.get("reasoning_parser"), vllm_args=entry.get("vllm_args") or {},
+                      python_env=entry.get("python_env"), job_env=entry.get("job_env") or {})
     if allow_remote_code:
         if not entry.get("trust_remote_code_ok"):
             raise ResolveError(f"{hf_id}: trust_remote_code is only allowed for registry entries marked "
