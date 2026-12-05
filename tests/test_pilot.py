@@ -209,7 +209,8 @@ def test_nvwulf_jobs(tmp_path, anchors_path, monkeypatch, capsys):
     home = "/lustre/nvwulf/projects/SchaferGroup-nvwulf/model-runner"
     assert "-p b40x4" in download and "--gres=gpu:1" in download and "-A pn_wosc091525n" in download
     assert "HF_HOME=" + os.path.join(home, "hf") in run
-    assert "-p h200x8" in run and "--gres=gpu:8" in run and "--exclusive" in run and "--mem=0" in run
+    assert "-p h200x8" in run and "--gres=gpu:8" in run and "-c 56" in run and "--mem=1280G" in run
+    assert "--mem=0" not in run           # breaks the QOS memory limit
     assert os.path.join(home, "envs", "vllm-nightly", "bin", "python") + " -I -m modelrunner run --local" in run
     assert "export VLLM_ENGINE_READY_TIMEOUT_S=3600" in run and "umask 002" in run
 
@@ -231,3 +232,14 @@ def test_pilot_registry_entries_are_pinned_and_reason():
         kw = e["chat_template_kwargs"]
         assert kw.get("enable_thinking") is True or kw.get("thinking") is True, key
     assert os.path.basename(reg["ergo"]["python_env"]) == "vllm-nightly"
+
+
+def test_partition_override_and_after(tmp_path, anchors_path, monkeypatch, capsys):
+    monkeypatch.setenv("MODELRUNNER_CLUSTER", "nvwulf")
+    monkeypatch.setattr(resolver, "resolve", lambda *a, **k: resolver.ResolvedModel(
+        key="x", hf_id="org/mid", revision="abc", gpus=4, weights_bytes=int(360e9)))
+    assert main(["run", "--input", anchors_path, "--model", "org/mid", "--out", str(tmp_path / "o.json"),
+                 "--partition", "h200x8", "--after", "123", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "download job" not in out                    # waits for the download already queued
+    assert "-p h200x8" in out and "--gres=gpu:4" in out and "-c 28" in out and "--mem=640G" in out

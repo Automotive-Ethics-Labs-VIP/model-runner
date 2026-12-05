@@ -36,6 +36,9 @@ def add_run_args(p):
     p.add_argument("--local", action="store_true", help="run here (inside a GPU allocation, or with --engine mock)")
     p.add_argument("--dry-run", action="store_true", help="print the plan and job scripts; submit nothing")
     p.add_argument("--time", default="04:00:00", help="GPU job time limit")
+    p.add_argument("--partition", help="GPU partition to use instead of the smallest that fits the model")
+    p.add_argument("--after", help="a job id (e.g. a download already queued) the GPU job must wait for; "
+                                   "no download job is submitted")
     p.add_argument("--cpu-test", action="store_true",
                    help="submit to a CPU partition with the hf engine: tests the whole path without a GPU "
                         "(use a small model)")
@@ -98,15 +101,15 @@ def cmd_run(args):
     run_args += ["--revision", model.revision]
     jobs = []
     model.local_path = resolver.local_snapshot(model, slurm.hf_home())   # the cache the jobs will read
-    if model.local_path is None:
+    if model.local_path is None and not args.after:
         jobs.append(("download", slurm.download_job(model)))
-    jobs.append(("run", slurm.run_job(model, os.path.abspath(args.out), run_args,
-                                           time_limit=args.time, cpu_test=args.cpu_test)))
+    jobs.append(("run", slurm.run_job(model, os.path.abspath(args.out), run_args, time_limit=args.time,
+                                      cpu_test=args.cpu_test, partition=args.partition)))
     if args.dry_run:
         for kind, job in jobs:
             print(f"\n===== {kind} job: {job.path}\n{job.script}")
         return 0
-    after = None
+    after = args.after
     for kind, job in jobs:
         after = slurm.submit(job, after=after)
         print(f"{kind} job {after}: log {job.log.replace('%j', after)}")

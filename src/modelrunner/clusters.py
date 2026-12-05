@@ -1,8 +1,10 @@
 """The two SBU clusters model-runner submits to, and how to tell which one this is.
 
-SeaWulf: A100 80 GB, at most 4 per node, shared nodes (ask for CPUs and memory per GPU).
-NVwulf:  H200 141 GB, 4 or 8 per node, whole-node jobs; the 20 GB per-user quota covers all of /lustre,
-         so runs, logs, envs and the model cache live in the group's project space instead.
+SeaWulf: A100 80 GB, at most 4 per node.
+NVwulf:  H200 141 GB, 4 or 8 per node. Jobs ask for CPUs and memory per GPU: --mem=0 (whole node) breaks
+         the partition's QOS memory limit, and at most 62 CPUs per node are allowed. The 20 GB per-user
+         quota covers all of /lustre, so runs, logs, envs and the model cache live in the project space.
+         h200x4 is the most contended partition: a 4-GPU job often starts sooner on h200x8 (--partition).
 """
 import os
 from dataclasses import dataclass
@@ -18,7 +20,6 @@ class Cluster:
     download_gres: str               # "" when the download partition has no GPUs
     download_time: str
     cpu_test_partition: str          # "" when the cluster has no CPU partition
-    whole_node: bool                 # True: --exclusive --mem=0; False: CPUs and memory per GPU
     default_home: str                # where runs, logs, envs and the model cache live ({user} filled in)
     cpus_per_gpu: int = 8
     mem_per_gpu_gb: int = 60
@@ -40,14 +41,14 @@ class Cluster:
 SEAWULF = Cluster(
     name="seawulf", account="pn_wosc091525s", gpu_bytes=80e9, gpu_partitions=((4, "a100"),),
     download_partition="short-40core-shared", download_gres="", download_time="04:00:00",
-    cpu_test_partition="short-40core-shared", whole_node=False,
+    cpu_test_partition="short-40core-shared",
     default_home="/gpfs/scratch/{user}/model-runner")
 
 NVWULF = Cluster(
     name="nvwulf", account="pn_wosc091525n", gpu_bytes=141e9, gpu_partitions=((4, "h200x4"), (8, "h200x8")),
     # NVwulf has only GPU partitions; downloads take one GPU on b40x4 (12 nodes) rather than an H200.
     download_partition="b40x4", download_gres="gpu:1", download_time="08:00:00",
-    cpu_test_partition="", whole_node=True,
+    cpu_test_partition="", cpus_per_gpu=7, mem_per_gpu_gb=160,     # 8 GPUs: 56 CPUs, 1280 GB
     default_home="/lustre/nvwulf/projects/SchaferGroup-nvwulf/model-runner")
 
 CLUSTERS = {c.name: c for c in (SEAWULF, NVWULF)}

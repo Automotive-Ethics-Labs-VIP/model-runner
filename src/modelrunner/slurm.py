@@ -42,19 +42,15 @@ def render(template, **values):
 
 def _resources(cluster, gpus):
     """The #SBATCH lines for GPUs, CPUs and memory."""
-    lines = [f"#SBATCH --gres=gpu:{gpus}"]
-    if cluster.whole_node:
-        lines += ["#SBATCH --exclusive", "#SBATCH --mem=0"]
-    else:
-        lines += [f"#SBATCH -c {cluster.cpus_per_gpu * gpus}", f"#SBATCH --mem={cluster.mem_per_gpu_gb * gpus}G"]
-    return "\n".join(lines)
+    return "\n".join([f"#SBATCH --gres=gpu:{gpus}", f"#SBATCH -c {cluster.cpus_per_gpu * gpus}",
+                      f"#SBATCH --mem={cluster.mem_per_gpu_gb * gpus}G"])
 
 
 def _exports(env):
     return "\n".join(f"export {k}={shlex.quote(str(v))}" for k, v in sorted((env or {}).items()))
 
 
-def run_job(model, out, run_args, time_limit="04:00:00", cpu_test=False, cluster=None):
+def run_job(model, out, run_args, time_limit="04:00:00", cpu_test=False, cluster=None, partition=None):
     """The GPU job; with cpu_test, a CPU-only job on a CPU partition (to test the path without a GPU)."""
     cluster = cluster or clusters.current()
     h = home()
@@ -67,7 +63,7 @@ def run_job(model, out, run_args, time_limit="04:00:00", cpu_test=False, cluster
         partition = cluster.cpu_test_partition
         resources = "# CPU-only test job (--cpu-test): no GPU\n#SBATCH -c 8\n#SBATCH --mem=32G"
     else:
-        partition, resources = cluster.partition_for(model.gpus), _resources(cluster, model.gpus)
+        partition, resources = partition or cluster.partition_for(model.gpus), _resources(cluster, model.gpus)
     script = render("run.sbatch.tmpl", account=cluster.account, partition=partition, resources=resources,
                     time=time_limit, job_name=name, log=log, hf_home=hf_home(), tmpdir=os.path.join(h, "tmp"),
                     job_env=_exports(getattr(model, "job_env", None)) or "# (no model-specific variables)",

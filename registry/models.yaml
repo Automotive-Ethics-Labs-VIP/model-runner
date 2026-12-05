@@ -51,8 +51,9 @@ qwen3.8-flash-next:
   vllm_args:
     enable_expert_parallel: true
     language_model_only: true        # the checkpoint is multimodal; text only here
+  python_env: vllm
   job_env: {VLLM_ENGINE_READY_TIMEOUT_S: 3600}
-  notes: BF16, about 360 GB; 4 x H200 (h200x4). Needs vLLM >= 0.30.
+  notes: BF16, about 360 GB; 4 x H200. Needs vLLM >= 0.30.
 
 deepseek-v4.1-flash:
   hf_id: deepseek-ai/DeepSeek-V4.1-Flash-1017
@@ -67,6 +68,7 @@ deepseek-v4.1-flash:
     kv_cache_dtype: fp8
     enable_expert_parallel: true
     language_model_only: true
+  python_env: vllm
   job_env: {VLLM_ENGINE_READY_TIMEOUT_S: 3600}
   notes: FP8, about 510 GB; 8 x H200 (h200x8). Needs vLLM >= 0.31.
 
@@ -100,6 +102,7 @@ deepseek-v4-pro:
     block_size: 256
     enable_expert_parallel: true
     compilation_config: {mode: 0, cudagraph_mode: FULL_DECODE_ONLY}
+  python_env: vllm
   job_env: {VLLM_ENGINE_READY_TIMEOUT_S: 3600}
   notes: >
     FP8, about 893 GB; 8 x H200 (h200x8), tight: about 120 GB left for the KV cache. First to drop if
