@@ -12,6 +12,11 @@ export HF_HOME=${hf_home}
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 export TMPDIR=${tmpdir}
+# Every job is one node, so the GPU workers talk over loopback. Without this, gloo picks the node's hostname,
+# which can resolve to IPv4 for one worker and IPv6 for another ("ss1.ss_family == ss2.ss_family. 2 vs 10",
+# NVwulf job 19801584).
+export GLOO_SOCKET_IFNAME=lo
+export VLLM_HOST_IP=127.0.0.1
 ${job_env}
 echo "job $$SLURM_JOB_ID on $$(hostname) at $$(date -Is)"
 nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader || true
