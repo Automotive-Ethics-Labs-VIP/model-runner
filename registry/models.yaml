@@ -51,7 +51,10 @@ qwen3.8-flash-next:
   vllm_args:
     enable_expert_parallel: true
     language_model_only: true        # the checkpoint is multimodal; text only here
-  python_env: vllm
+  # vLLM 0.34.0 cannot load this checkpoint: it counts the hyper-connection's 16-row alignment padding as a
+  # weight the checkpoint must supply ("weights were not initialized ... input_mix_weight_down_block_inject
+  # .weight.2", job 19801472). The nightly passes it as padding_size instead.
+  python_env: vllm-nightly
   job_env: {VLLM_ENGINE_READY_TIMEOUT_S: 3600}
   notes: BF16, about 360 GB; 4 x H200. Needs vLLM >= 0.30.
 
