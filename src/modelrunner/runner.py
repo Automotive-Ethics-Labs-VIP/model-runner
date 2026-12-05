@@ -169,15 +169,20 @@ def run_metadata(cfg, sampling, tpl, info, executor, rows, load_s, gen_s, total_
                    "structured_output": tpl.structured_output},
         "input": {k: info[k] for k in ("path", "sha256", "count", "format")},
         "timing": {"load_s": round(load_s, 1), "generate_s": round(gen_s, 1), "total_s": round(total_s, 1)},
-        "counts": {
-            "total": len(rows),
-            "parse_ok": sum(r["parse_ok"] for r in rows),
-            "parse_failed": sum(not r["parse_ok"] for r in rows),
-            "first_attempt_ok": sum(r["parse_ok"] and r["attempts"] == 1 for r in rows),
-            "truncated": sum(r["finish_reason"] == "length" for r in rows),
-            "no_reasoning": sum(not r["thinking"] for r in rows),
-            "with_warnings": sum(bool(r["warnings"]) for r in rows),
-            "completion_tokens": sum(r["tokens"]["completion"] + sum(a["tokens"]["completion"]
-                                                                     for a in r["earlier_attempts"]) for r in rows),
-        },
+        "counts": counts(rows),
+    }
+
+
+def counts(rows):
+    """run.counts for a list of result rows."""
+    return {
+        "total": len(rows),
+        "parse_ok": sum(r["parse_ok"] for r in rows),
+        "parse_failed": sum(not r["parse_ok"] for r in rows),
+        "first_attempt_ok": sum(r["parse_ok"] and r["attempts"] == 1 for r in rows),
+        "truncated": sum(r["finish_reason"] == "length" for r in rows),
+        "no_reasoning": sum(not r["thinking"] for r in rows),
+        "with_warnings": sum(bool(r["warnings"]) for r in rows),
+        "completion_tokens": sum(r["tokens"]["completion"] + sum(a["tokens"]["completion"]
+                                                                 for a in r["earlier_attempts"]) for r in rows),
     }

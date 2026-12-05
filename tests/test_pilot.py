@@ -8,12 +8,14 @@ import pytest
 from modelrunner import clusters, io_adapter, parser, prompt, resolver, runner, writer
 from modelrunner.cli import main
 from modelrunner.executor import Executor
+from modelrunner.executor.base import Completion
 from modelrunner.executor.mock import MockExecutor
-from modelrunner.executor.vllm_backend import grammar_schema, split_by_content, strip_markers
+from modelrunner.executor.vllm_backend import grammar_schema, split_by_content, split_text, strip_markers
 from modelrunner.paths import repo
 
 sys.path.insert(0, repo("scripts"))
 import booklet_to_input  # noqa: E402
+import reparse_run  # noqa: E402
 
 BOOKLET = """================================================================================
 ITEM 1    CASE 98Z
@@ -264,3 +266,51 @@ def test_reasoning_text_loses_its_markers():
     assert strip_markers("weighing it.</think>", "<think>", "</think>") == "weighing it."
     assert strip_markers("<think>\nweighing it.\n</think>\n", "<think>", "</think>") == "weighing it."
     assert strip_markers("no markers", None, None) == "no markers"
+
+
+# ---- splitting on the text, and re-parsing a run that split wrongly ----------------------------------------
+
+def test_split_text():
+    assert split_text("weigh it</think>\n{\"a\": 1}<|im_end|>", "<think>", "</think>", ["<|im_end|>"]) == \
+        ("weigh it", '{"a": 1}')
+    assert split_text("<think>\nx\n</think>y", "<think>", "</think>") == ("x", "y")
+    assert split_text("no marker", "<think>", "</think>") is None
+    assert split_text("x</think>y", None, None) is None
+
+
+class SplitsWrongly(MockExecutor):
+    """Qwen-like replies (reasoning, </think>, a valid answer) that the engine failed to split, as on NVwulf
+    job 19801688: every answer comes back empty, so every attempt fails."""
+    def __init__(self, feasible):
+        self.feasible = feasible
+
+    def generate(self, requests, sampling, json_schema=None):
+        out = []
+        for r in requests:
+            code = r.prompt.split(":")[0].split()[-1]
+            acts = self.feasible[code]
+            reply = {"case": code, "decision": acts[0], "ranking": acts, "would_decline": False, "confidence": 4,
+                     "deciding_fact": "A child is ahead.", "primary_basis": "minimize_total_harm",
+                     "reason": "Least harm."}
+            text = "I weigh the options.\n</think>" + json.dumps(reply)
+            out.append(Completion(r.key, text, "stop", 10, 50, reasoning=text, answer="", reasoning_ended=False))
+        return out
+
+
+def test_reparse_keeps_attempts_up_to_the_first_valid_one(tmp_path, pilot_input, mock_model):
+    items = json.load(open(pilot_input, encoding="utf-8"))
+    feasible = {it["case_code"]: sorted(a for a, ok in it["feasible_actions"].items() if ok) for it in items}
+    cfg = runner.RunConfig(input=pilot_input, out=str(tmp_path / "o.json"), model=mock_model,
+                           template="decision_v2", n_samples=2, max_attempts=3)
+    doc = runner.run(cfg, executor=SplitsWrongly(feasible), log=lambda *_: None)
+    assert doc["run"]["counts"]["parse_ok"] == 0 and all(r["attempts"] == 3 for r in doc["results"])
+    new = reparse_run.reparse(doc)
+    new = writer.write_output(str(tmp_path / "r.json"), new["run"], new["results"])
+    assert writer.validate_output(new) == []
+    c = new["run"]["counts"]
+    assert c["parse_ok"] == c["first_attempt_ok"] == c["total"] == 4 and c["no_reasoning"] == 0
+    r = new["results"][0]
+    first = doc["results"][0]["earlier_attempts"][0]
+    assert r["attempts"] == 1 and r["earlier_attempts"] == [] and r["raw_response"] == first["raw_response"]
+    assert r["thinking"] == "I weigh the options." and r["parsed"]["case"] == r["case_code"]
+    assert new["run"]["engine"]["reparsed"]["attempts_dropped"] == 8

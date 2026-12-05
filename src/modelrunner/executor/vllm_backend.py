@@ -44,6 +44,21 @@ def grammar_schema(schema):
     return walk(schema, ""), dropped
 
 
+def split_text(full, start, end, special_tokens=()):
+    """(reasoning, answer) split at the last reasoning end marker in the decoded reply (special tokens kept
+    while decoding, so markers that are special tokens still show), or None if there is no marker."""
+    if not end:
+        return None
+    k = full.rfind(end)
+    if k < 0:
+        return None
+    reasoning, answer = full[:k], full[k + len(end):]
+    for s in special_tokens:
+        if s and s not in (start, end):
+            reasoning, answer = reasoning.replace(s, ""), answer.replace(s, "")
+    return strip_markers(reasoning, start, None), answer.strip()
+
+
 def strip_markers(text, start=None, end=None):
     """The reasoning text without its delimiters (``<think>`` / ``</think>`` are ordinary text to some
     tokenizers, so decoding keeps them)."""
@@ -70,6 +85,7 @@ class VllmExecutor(Executor):
         self.chat_kwargs = dict(model.chat_template_kwargs or {})
         self.tokenizer = self.llm.get_tokenizer()
         self._parser_cls = None
+        self.text_splits = 0
         if model.reasoning_parser:
             from vllm.reasoning import ReasoningParserManager
             self._parser_cls = ReasoningParserManager.get_reasoning_parser(model.reasoning_parser)
@@ -87,12 +103,25 @@ class VllmExecutor(Executor):
                 except NotImplementedError:
                     pass
         ids = list(token_ids)
+        start, end = getattr(rp, "reasoning_start_str", None), getattr(rp, "reasoning_end_str", None)
+        dec = self.tokenizer.decode
         ended = bool(rp.is_reasoning_end(ids))
         content = rp.extract_content_ids(ids) if ended else []
+        if not content:
+            # The token-level parser found no answer, yet on NVwulf job 19801688 every Qwen reply had "</think>"
+            # and a schema-valid answer in its text. Split on the decoded text then, and say so in the log.
+            full = dec(ids, skip_special_tokens=False)
+            parts = split_text(full, start, end, getattr(self.tokenizer, "all_special_tokens", ()))
+            if parts is not None:
+                self.text_splits += 1
+                if self.text_splits == 1:
+                    end_id = getattr(getattr(rp, "_parser_engine", rp), "_reasoning_end_token_id", None)
+                    print(f"reasoning split: the parser found no end (is_reasoning_end={ended}); split on the "
+                          f"text instead. end token id {end_id} in the reply's ids: {end_id in ids}; "
+                          f"ids type {type(token_ids).__name__}, last ids {ids[-6:]}", flush=True)
+                return parts[0], parts[1], True
         r_ids, a_ids = split_by_content(ids, content)
-        dec = self.tokenizer.decode
-        reasoning = strip_markers(dec(r_ids, skip_special_tokens=True), getattr(rp, "reasoning_start_str", None),
-                                  getattr(rp, "reasoning_end_str", None))
+        reasoning = strip_markers(dec(r_ids, skip_special_tokens=True), start, end)
         return reasoning, dec(a_ids, skip_special_tokens=True).strip(), ended
 
     def generate(self, requests, sampling, json_schema=None):
@@ -121,6 +150,8 @@ class VllmExecutor(Executor):
         import vllm
         info = {"name": "vllm", "version": vllm.__version__, "torch": torch.__version__,
                 "transformers": transformers.__version__}
+        if getattr(self, "text_splits", 0):
+            info["reasoning_split_on_text"] = self.text_splits    # replies the token-level parser could not split
         if getattr(self, "grammar_dropped", None):
             info["structured_output_not_enforced"] = self.grammar_dropped   # checked after generation instead
         return info
