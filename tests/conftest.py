@@ -25,3 +25,9 @@ def anchors():
 def mock_model():
     from modelrunner.resolver import ResolvedModel
     return ResolvedModel(key="mock", hf_id="test/mock", engine="mock")
+
+
+@pytest.fixture(autouse=True)
+def seawulf_by_default(monkeypatch):
+    """Tests assume SeaWulf unless they say otherwise, wherever they run (NVwulf is detected from /lustre)."""
+    monkeypatch.setenv("MODELRUNNER_CLUSTER", "seawulf")

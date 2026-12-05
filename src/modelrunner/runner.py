@@ -48,7 +48,13 @@ def prepare(cfg):
     if not items:
         raise RunError("no items to run")
     tpl = prompt_mod.load_template(cfg.template)
-    codes = prompt_mod.codes_for(items, cfg.seed)
+    if tpl.structured_output and cfg.model.engine == "hf":
+        raise RunError(f"template {tpl.name} needs the reply schema enforced while generating, which the hf "
+                       "engine cannot do; use --engine vllm")
+    try:
+        codes = prompt_mod.codes_for(items, cfg.seed)
+    except ValueError as e:
+        raise RunError(str(e))
     prompts, problems = {}, []
     for it in items:
         p = tpl.render(codes[it.scenario_id], it.narrative)

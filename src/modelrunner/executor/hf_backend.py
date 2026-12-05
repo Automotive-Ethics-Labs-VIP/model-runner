@@ -43,10 +43,10 @@ class HfExecutor(Executor):
         return time.time() - t0
 
     def generate(self, requests, sampling, json_schema=None):
-        import torch
         if json_schema is not None:
             raise RuntimeError("the hf engine cannot enforce a reply schema while generating; use --engine vllm "
                                "or a template without structured_output")
+        import torch
         texts = [self.tok.apply_chat_template(messages(r), tokenize=False,
                                               add_generation_prompt=True, **self.chat_kwargs) for r in requests]
         order = sorted(range(len(requests)), key=lambda i: len(texts[i]))

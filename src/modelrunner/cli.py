@@ -79,17 +79,17 @@ def cmd_run(args):
     print(f"model: {model.summary()}")
     if model.notes:
         print(f"note:  {model.notes}")
+    cfg = runner.RunConfig(input=args.input, out=args.out, model=model, template=args.template, ids=ids,
+                           limit=args.limit, n_samples=args.n_samples, seed=args.seed,
+                           max_attempts=args.max_attempts, resume=args.resume,
+                           sampling=Sampling(args.temperature, args.top_p, args.max_new_tokens))
+    runner.prepare(cfg)  # fail fast (leaks, a template the engine cannot serve) before loading or submitting
     if local:
         if args.dry_run:
             return 0
         if engine != "mock" and model.local_path is None and offline:
             raise SystemExit(f"{model.hf_id}@{model.revision} is not in the local cache; run the download job first")
         os.makedirs(os.path.dirname(os.path.abspath(args.out)) or ".", exist_ok=True)
-        cfg = runner.RunConfig(input=args.input, out=args.out, model=model, template=args.template, ids=ids,
-                               limit=args.limit, n_samples=args.n_samples, seed=args.seed,
-                               max_attempts=args.max_attempts, resume=args.resume,
-                               sampling=Sampling(args.temperature, args.top_p, args.max_new_tokens))
-        runner.prepare(cfg)  # fail fast on leaks before loading anything
         runner.run(cfg)
         return 0
     # login node: pin the revision, download if needed, then the GPU job
