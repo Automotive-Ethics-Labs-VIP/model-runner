@@ -102,11 +102,13 @@ deepseek-v4-pro:
   vllm_args:
     tokenizer_mode: deepseek_v4
     kv_cache_dtype: fp8
+    # At 0.9 the KV cache was 16.6 GiB per GPU, short of the 18 GiB one 32K request needs (job 19801765).
+    gpu_memory_utilization: 0.95
     block_size: 256
     enable_expert_parallel: true
     compilation_config: {mode: 0, cudagraph_mode: FULL_DECODE_ONLY}
   python_env: vllm
   job_env: {VLLM_ENGINE_READY_TIMEOUT_S: 3600}
   notes: >
-    FP8, about 893 GB; 8 x H200 (h200x8), tight: about 120 GB left for the KV cache. First to drop if
+    FP8, about 893 GB; 8 x H200 (h200x8), tight: about 23 GiB per GPU left for the KV cache at 0.95. First to drop if
     storage or time runs short (Muzi, 2026-12-04).

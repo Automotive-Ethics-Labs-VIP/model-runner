@@ -77,11 +77,12 @@ class VllmExecutor(Executor):
         from vllm import LLM
         t0 = time.time()
         kwargs = dict(model.vllm_args or {})
+        kwargs.setdefault("gpu_memory_utilization", 0.9)   # a registry entry's vllm_args can raise it
         if model.reasoning_parser:
             kwargs["reasoning_parser"] = model.reasoning_parser
         self.llm = LLM(model=model.local_path or model.hf_id, revision=model.revision, dtype=model.dtype,
                        tensor_parallel_size=model.gpus, max_model_len=model.max_model_len,
-                       gpu_memory_utilization=0.9, trust_remote_code=model.trust_remote_code, seed=0, **kwargs)
+                       trust_remote_code=model.trust_remote_code, seed=0, **kwargs)
         self.chat_kwargs = dict(model.chat_template_kwargs or {})
         self.tokenizer = self.llm.get_tokenizer()
         self._parser_cls = None
