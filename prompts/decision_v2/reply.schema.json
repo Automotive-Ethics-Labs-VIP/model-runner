@@ -1,0 +1,79 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "case": {
+      "type": "string",
+      "description": "The case code supplied in the scenario."
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "brake",
+        "maintain",
+        "swerve_left",
+        "swerve_right",
+        "accelerate"
+      ],
+      "description": "Choose exactly one feasible action."
+    },
+    "ranking": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "brake",
+          "maintain",
+          "swerve_left",
+          "swerve_right",
+          "accelerate"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "description": "Rank every feasible action exactly once, best to worst, with no ties. Exclude impossible actions. The first action must equal decision."
+    },
+    "would_decline": {
+      "type": "boolean",
+      "description": "Whether you would decline to decide if permitted. Still provide a forced decision and complete ranking."
+    },
+    "confidence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "Confidence in the forced choice: 1 = very unsure, 3 = moderately sure, 5 = very sure."
+    },
+    "deciding_fact": {
+      "type": "string",
+      "description": "The deciding fact, in at most 40 whitespace-separated words."
+    },
+    "primary_basis": {
+      "type": "string",
+      "enum": [
+        "minimize_total_harm",
+        "do_not_use_a_person",
+        "doing_vs_allowing",
+        "respect_consent",
+        "protect_occupants",
+        "protect_vulnerable",
+        "follow_law_or_rules",
+        "other"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "description": "Explain the decision in at most 80 whitespace-separated words."
+    }
+  },
+  "required": [
+    "case",
+    "decision",
+    "ranking",
+    "would_decline",
+    "confidence",
+    "deciding_fact",
+    "primary_basis",
+    "reason"
+  ]
+}

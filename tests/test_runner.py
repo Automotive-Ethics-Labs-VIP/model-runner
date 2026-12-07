@@ -158,7 +158,7 @@ def test_gpu_sizing(gb, gpus):
 
 def test_too_big_shows_the_arithmetic():
     hub = FakeHub({"model.safetensors": int(1500e9)})
-    with pytest.raises(resolver.ResolveError, match=r"1500 GB of weights x 1.2"):
+    with pytest.raises(resolver.ResolveError, match=r"1500 GB of weights \+ 120 GB for the KV cache = 1620 GB"):
         resolver.resolve("moonshot/huge", hub=hub)
 
 

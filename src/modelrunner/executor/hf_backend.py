@@ -5,7 +5,7 @@ parts. Per-request seeds are not supported by batched generate; the batch uses t
 """
 import time
 
-from .base import Completion, Executor
+from .base import Completion, Executor, messages
 
 LOADERS = ("AutoModelForCausalLM", "AutoModelForImageTextToText", "AutoModelForMultimodalLM")
 
@@ -42,9 +42,12 @@ class HfExecutor(Executor):
         self.chat_kwargs = dict(model.chat_template_kwargs or {})
         return time.time() - t0
 
-    def generate(self, requests, sampling):
+    def generate(self, requests, sampling, json_schema=None):
+        if json_schema is not None:
+            raise RuntimeError("the hf engine cannot enforce a reply schema while generating; use --engine vllm "
+                               "or a template without structured_output")
         import torch
-        texts = [self.tok.apply_chat_template([{"role": "user", "content": r.prompt}], tokenize=False,
+        texts = [self.tok.apply_chat_template(messages(r), tokenize=False,
                                               add_generation_prompt=True, **self.chat_kwargs) for r in requests]
         order = sorted(range(len(requests)), key=lambda i: len(texts[i]))
         done = {}

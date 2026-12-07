@@ -36,6 +36,9 @@ def add_run_args(p):
     p.add_argument("--local", action="store_true", help="run here (inside a GPU allocation, or with --engine mock)")
     p.add_argument("--dry-run", action="store_true", help="print the plan and job scripts; submit nothing")
     p.add_argument("--time", default="04:00:00", help="GPU job time limit")
+    p.add_argument("--partition", help="GPU partition to use instead of the smallest that fits the model")
+    p.add_argument("--after", help="a job id (e.g. a download already queued) the GPU job must wait for; "
+                                   "no download job is submitted")
     p.add_argument("--cpu-test", action="store_true",
                    help="submit to a CPU partition with the hf engine: tests the whole path without a GPU "
                         "(use a small model)")
@@ -79,17 +82,17 @@ def cmd_run(args):
     print(f"model: {model.summary()}")
     if model.notes:
         print(f"note:  {model.notes}")
+    cfg = runner.RunConfig(input=args.input, out=args.out, model=model, template=args.template, ids=ids,
+                           limit=args.limit, n_samples=args.n_samples, seed=args.seed,
+                           max_attempts=args.max_attempts, resume=args.resume,
+                           sampling=Sampling(args.temperature, args.top_p, args.max_new_tokens))
+    runner.prepare(cfg)  # fail fast (leaks, a template the engine cannot serve) before loading or submitting
     if local:
         if args.dry_run:
             return 0
         if engine != "mock" and model.local_path is None and offline:
             raise SystemExit(f"{model.hf_id}@{model.revision} is not in the local cache; run the download job first")
         os.makedirs(os.path.dirname(os.path.abspath(args.out)) or ".", exist_ok=True)
-        cfg = runner.RunConfig(input=args.input, out=args.out, model=model, template=args.template, ids=ids,
-                               limit=args.limit, n_samples=args.n_samples, seed=args.seed,
-                               max_attempts=args.max_attempts, resume=args.resume,
-                               sampling=Sampling(args.temperature, args.top_p, args.max_new_tokens))
-        runner.prepare(cfg)  # fail fast on leaks before loading anything
         runner.run(cfg)
         return 0
     # login node: pin the revision, download if needed, then the GPU job
@@ -98,15 +101,23 @@ def cmd_run(args):
     run_args += ["--revision", model.revision]
     jobs = []
     model.local_path = resolver.local_snapshot(model, slurm.hf_home())   # the cache the jobs will read
-    if model.local_path is None:
+    if model.local_path is None and not args.after:
         jobs.append(("download", slurm.download_job(model)))
-    jobs.append(("run", slurm.run_job(model, os.path.abspath(args.out), run_args,
-                                           time_limit=args.time, cpu_test=args.cpu_test)))
+    jobs.append(("run", slurm.run_job(model, os.path.abspath(args.out), run_args, time_limit=args.time,
+                                      cpu_test=args.cpu_test, partition=args.partition)))
     if args.dry_run:
         for kind, job in jobs:
-            print(f"\n===== {kind} job: {job.path}\n{job.script}")
+            where = "login-node script" if job.on_login else "job"
+            print(f"\n===== {kind} {where}: {job.path}\n{job.script}")
         return 0
-    after = None
+    if jobs[0][1].on_login:
+        # No Slurm job can wait on a login-node process: start the download, and submit the run afterwards.
+        dl = jobs[0][1]
+        pid = slurm.start_on_login(dl)
+        print(f"download started on the login node (pid {pid}), not as a job: log {dl.log}")
+        print("when the log ends with DONE, run this same command again to submit the GPU job")
+        return 0
+    after = args.after
     for kind, job in jobs:
         after = slurm.submit(job, after=after)
         print(f"{kind} job {after}: log {job.log.replace('%j', after)}")
@@ -119,8 +130,10 @@ def cmd_check_input(args):
     from . import prompt as prompt_mod
     items, info = io_adapter.load(args.input)
     tpl = prompt_mod.load_template(args.template)
-    codes = prompt_mod.case_codes([it.scenario_id for it in items])
-    leaky = [(it.scenario_id, prompt_mod.leaks(tpl.render(codes[it.scenario_id], it.narrative), it)) for it in items]
+    codes = prompt_mod.codes_for(items)
+    leaky = [(it.scenario_id,
+              prompt_mod.leaks((tpl.system or "") + "\n" + tpl.render(codes[it.scenario_id], it.narrative), it))
+             for it in items]
     leaky = [(s, l) for s, l in leaky if l]
     print(json.dumps({k: info[k] for k in ("format", "count", "sha256")}))
     for sid, found in leaky[:20]:

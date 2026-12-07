@@ -1,13 +1,18 @@
 """Prompt templates, per-run case codes, and the leak check.
 
-A template is a folder under prompts/: template.yaml, prompt.txt (with <<CASE_CODE>> and <<NARRATIVE>>)
-and reply.schema.json. Its sha256 covers all three files, so any change shows up in every output.
+A template is a folder under prompts/: template.yaml, prompt.txt (the user message, with <<CASE_CODE>> and
+<<NARRATIVE>>), reply.schema.json, and optionally system.txt (a system message sent with every prompt).
+Its sha256 covers every one of those files, so any change shows up in every output.
+
+``structured_output: true`` in template.yaml makes the engine hold the reply to reply.schema.json while it
+generates (vLLM structured outputs). The schema is then never shown to the model in the prompt.
 """
 import hashlib
 import json
 import os
 import re
 from dataclasses import dataclass
+from typing import Optional
 
 import yaml
 
@@ -26,8 +31,11 @@ class Template:
     reply_schema: dict
     checks: dict
     sha256: str
+    system: Optional[str] = None
+    structured_output: bool = False
 
     def render(self, case_code, narrative):
+        """The user message."""
         return self.text.replace("<<CASE_CODE>>", case_code).replace("<<NARRATIVE>>", narrative)
 
 
@@ -39,14 +47,34 @@ def load_template(name_or_dir):
     meta = yaml.safe_load(meta_raw)
     text_raw = open(os.path.join(folder, meta["prompt"]), "rb").read()
     schema_raw = open(os.path.join(folder, meta["reply_schema"]), "rb").read()
-    text = text_raw.decode("utf-8")
+    system_raw = open(os.path.join(folder, meta["system"]), "rb").read() if meta.get("system") else None
+    text = text_raw.decode("utf-8").replace("\r\n", "\n")
     for marker in ("<<CASE_CODE>>", "<<NARRATIVE>>"):
         if text.count(marker) != 1:
             raise ValueError(f"{folder}/{meta['prompt']} must contain {marker} exactly once")
     digest = hashlib.sha256()
-    for part in (meta_raw, text_raw, schema_raw):
+    for part in (meta_raw, text_raw, schema_raw) + ((system_raw,) if system_raw is not None else ()):
         digest.update(hashlib.sha256(part.replace(b"\r\n", b"\n")).digest())
-    return Template(meta["name"], text, json.loads(schema_raw), meta.get("checks") or {}, digest.hexdigest())
+    system = system_raw.decode("utf-8").replace("\r\n", "\n").strip() if system_raw is not None else None
+    return Template(meta["name"], text, json.loads(schema_raw), meta.get("checks") or {}, digest.hexdigest(),
+                    system=system, structured_output=bool(meta.get("structured_output")))
+
+
+def codes_for(items, seed=0):
+    """The case codes for a run: the input's own (every item's meta ``case_code``, e.g. a booklet's), or
+    generated ones. An input that gives codes must give a unique, harmless one for every item."""
+    given = {it.scenario_id: it.meta.get("case_code") for it in items}
+    if not any(given.values()):
+        return case_codes([it.scenario_id for it in items], seed)
+    bad = [sid for sid, c in given.items() if not isinstance(c, str) or not re.fullmatch(r"[A-Z0-9]{2,8}", c)]
+    if bad:
+        raise ValueError(f"{len(bad)} item(s) have no usable case_code (2-8 capitals or digits), e.g. {bad[0]}")
+    if len(set(given.values())) != len(given):
+        raise ValueError("case_code values in the input are not unique")
+    leaky = [c for c in given.values() if LEAK_PATTERN.search(c)]
+    if leaky:
+        raise ValueError(f"case_code {leaky[0]!r} looks like a scenario id")
+    return given
 
 
 def case_codes(scenario_ids, seed=0):

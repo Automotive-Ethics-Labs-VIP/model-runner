@@ -1,5 +1,6 @@
 """The engine interface: a batch of chat prompts in, one completion per prompt out."""
 from dataclasses import dataclass
+from typing import Optional
 
 
 @dataclass
@@ -12,17 +13,27 @@ class Sampling:
 @dataclass
 class Request:
     key: str          # unique within a batch
-    prompt: str       # sent as the single user message
+    prompt: str       # the user message
     seed: int
+    system: Optional[str] = None   # a system message before it, if the template has one
+
+
+def messages(req):
+    return ([{"role": "system", "content": req.system}] if req.system else []) +         [{"role": "user", "content": req.prompt}]
 
 
 @dataclass
 class Completion:
     key: str
-    text: str
+    text: str                   # the whole reply as generated, reasoning included
     finish_reason: str          # "stop" or "length"
     prompt_tokens: int
     completion_tokens: int
+    # Set when the engine split the reply itself (vLLM reasoning parser): the reasoning and the answer.
+    # None means "not split here"; the parser then looks for </think> in text.
+    reasoning: Optional[str] = None
+    answer: Optional[str] = None
+    reasoning_ended: Optional[bool] = None
 
 
 class Executor:
@@ -32,8 +43,9 @@ class Executor:
         """Load weights. ``model``: a resolver.ResolvedModel. Returns seconds taken."""
         raise NotImplementedError
 
-    def generate(self, requests, sampling):
-        """One Completion per Request, in the same order."""
+    def generate(self, requests, sampling, json_schema=None):
+        """One Completion per Request, in the same order. ``json_schema``: if given, the engine must hold
+        the answer (after any reasoning) to it, or raise if it cannot."""
         raise NotImplementedError
 
     def info(self):

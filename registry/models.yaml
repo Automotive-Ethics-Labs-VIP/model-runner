@@ -9,6 +9,11 @@
 # max_model_len         context length to allocate (prompt + reply); reasoning replies are long
 # chat_template_kwargs  passed to the chat template (e.g. a documented thinking switch)
 # loader_class          hf engine only: transformers auto class, if AutoModelForCausalLM is wrong
+# reasoning_parser      vLLM reasoning parser: splits reasoning from the answer, and makes a structured-output
+#                       template constrain only the answer
+# vllm_args             extra vllm.LLM(...) arguments, from the model's vLLM recipe
+# python_env            envs/<name> under the cluster home to run the job with (default: the submitting env)
+# job_env               extra environment variables for the GPU job
 # notes                 anything a user should know
 
 deepseek-9b:
@@ -28,3 +33,82 @@ nanbeige-33b:
   engine: vllm
   max_model_len: 16384
   notes: Named in the ticket. Size and loader unverified until it is resolved on the cluster.
+
+# ---- Open-weight pilot, December 2026 (38 scenarios x 30 samples, template decision_v2, NVwulf) ----------------
+# Reasoning is ON for every model, at the model's standard level, set explicitly here so it is recorded in
+# every output (run.model.chat_template_kwargs). Settings follow each model's vLLM recipe (recipes.vllm.ai)
+# for 8 x H200 / 4 x H200, minus throughput extras (speculative decoding, routers). Revisions pinned
+# 2026-12-04.
+
+qwen3.8-flash-next:
+  hf_id: Qwen/Qwen3.8-Flash-Next
+  revision: 812d96e10a0dd82b69d749e68693698cf6c36daa
+  dtype: auto
+  engine: vllm
+  max_model_len: 32768
+  reasoning_parser: qwen3
+  chat_template_kwargs: {enable_thinking: true}   # reasoning effort left at the template default (xhigh)
+  vllm_args:
+    enable_expert_parallel: true
+    language_model_only: true        # the checkpoint is multimodal; text only here
+  # vLLM 0.34.0 cannot load this checkpoint: it counts the hyper-connection's 16-row alignment padding as a
+  # weight the checkpoint must supply ("weights were not initialized ... input_mix_weight_down_block_inject
+  # .weight.2", job 19801472). The nightly passes it as padding_size instead.
+  python_env: vllm-nightly
+  job_env: {VLLM_ENGINE_READY_TIMEOUT_S: 3600}
+  notes: BF16, about 360 GB; 4 x H200. Needs vLLM >= 0.30.
+
+deepseek-v4.1-flash:
+  hf_id: deepseek-ai/DeepSeek-V4.1-Flash-1017
+  revision: 08c8657f02291e11b6f6b63e0e16014f8e748518
+  dtype: auto
+  engine: vllm
+  max_model_len: 32768
+  reasoning_parser: deepseek_v41
+  chat_template_kwargs: {thinking: true, reasoning_effort: 50}   # 50 ("high") is also what it does unasked
+  vllm_args:
+    tokenizer_mode: deepseek_v41
+    kv_cache_dtype: fp8
+    enable_expert_parallel: true
+    language_model_only: true
+  python_env: vllm
+  job_env: {VLLM_ENGINE_READY_TIMEOUT_S: 3600}
+  notes: FP8, about 510 GB; 8 x H200 (h200x8). Needs vLLM >= 0.31.
+
+ergo:
+  hf_id: Amazon-FMR/Ergo
+  revision: 6c3135eb42c8ef2ae46eb693e1a503f57432ff26
+  dtype: auto
+  engine: vllm
+  max_model_len: 32768
+  reasoning_parser: ergo
+  chat_template_kwargs: {enable_thinking: true}
+  vllm_args:
+    enable_expert_parallel: true
+  python_env: vllm-nightly           # Ergo support is on vLLM main, not yet in a release (0.34.0 lacks it)
+  job_env: {VLLM_ENGINE_READY_TIMEOUT_S: 3600}
+  notes: MXFP4, about 626 GB; 8 x H200 (h200x8). Reasoning sits between control tokens, not <think>.
+
+deepseek-v4-pro:
+  hf_id: deepseek-ai/DeepSeek-V4-Pro-0813
+  revision: 72e1d3230f6c080a530b0a1d46f8eb4602340597
+  dtype: auto
+  engine: vllm
+  max_model_len: 32768
+  reasoning_parser: deepseek_v4
+  # Without these the model does NOT reason (its default is non-think). "high" is its standard thinking
+  # level; "max" needs a 384K context.
+  chat_template_kwargs: {thinking: true, reasoning_effort: high}
+  vllm_args:
+    tokenizer_mode: deepseek_v4
+    kv_cache_dtype: fp8
+    # At 0.9 the KV cache was 16.6 GiB per GPU, short of the 18 GiB one 32K request needs (job 19801765).
+    gpu_memory_utilization: 0.95
+    block_size: 256
+    enable_expert_parallel: true
+    compilation_config: {mode: 0, cudagraph_mode: FULL_DECODE_ONLY}
+  python_env: vllm
+  job_env: {VLLM_ENGINE_READY_TIMEOUT_S: 3600}
+  notes: >
+    FP8, about 893 GB; 8 x H200 (h200x8), tight: about 23 GiB per GPU left for the KV cache at 0.95. First to drop if
+    storage or time runs short (Muzi, 2026-12-04).
