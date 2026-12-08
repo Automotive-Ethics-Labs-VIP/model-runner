@@ -17,7 +17,7 @@ class Cluster:
     gpu_bytes: float                 # memory of one GPU
     gpu_partitions: tuple            # ((max GPUs per node, partition), ...) smallest first
     download_partition: str          # "" downloads on the login node, in the background (no job)
-    download_gres: str               # "" when the download partition has no GPUs
+    download_gres: str               # "" asks for no GPU (a download never needs one)
     download_time: str
     cpu_test_partition: str          # "" when the cluster has no CPU partition
     default_home: str                # where runs, logs, envs and the model cache live ({user} filled in)
@@ -46,9 +46,10 @@ SEAWULF = Cluster(
 
 NVWULF = Cluster(
     name="nvwulf", account="pn_wosc091525n", gpu_bytes=141e9, gpu_partitions=((4, "h200x4"), (8, "h200x8")),
-    # NVwulf has only GPU partitions. A download job held a b40x4 GPU at 0% for hours, and RCI flags GPUs
-    # under 20% for an hour (Dec 5: five emails; it lowers priority), so downloads run on the login node.
-    download_partition="", download_gres="", download_time="",
+    # NVwulf has only GPU partitions, but the b40 ones take jobs with no GPU (RCI, ticket #163988). A download
+    # job that asked for a GPU held it at 0% for hours, and RCI flags GPUs under 20% for an hour (Dec 5: five
+    # emails; it lowers priority), so the download job asks for none. 8 h is b40x4's limit.
+    download_partition="b40x4", download_gres="", download_time="08:00:00",
     cpu_test_partition="", cpus_per_gpu=7, mem_per_gpu_gb=160,     # 8 GPUs: 56 CPUs, 1280 GB
     default_home="/lustre/nvwulf/projects/SchaferGroup-nvwulf/model-runner")
 
