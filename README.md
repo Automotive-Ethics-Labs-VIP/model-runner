@@ -112,11 +112,11 @@ ask RCI before relying on that. Things learned the hard way:
 - Jobs ask for 7 CPUs and 160 GB per GPU; `--mem=0` (whole node) breaks the partition's QOS memory limit.
 - `h200x4` is the busy partition (a 4-GPU job was estimated 40 h out); `--partition h200x8` often starts
   the same job within hours. At most 2 jobs per user may be queued on `h200x8`.
-- There is no CPU partition, so downloads don't run as jobs: a download job held a `b40x4` GPU at 0% for
-  hours, and RCI emails about (and lowers the priority of) any GPU under 20% for an hour. `modelrunner run`
-  starts the download in the background on the login node instead (log in `logs/mr-dl-*-login.log`); once
-  it ends with `DONE`, run the same command again to submit the GPU job. Each attempt is capped at an hour,
-  because a file can stall for hours with no error.
+- There is no CPU partition, but the `b40x4` partitions take jobs that ask for no GPU (RCI, ticket #163988).
+  The download job runs there without `--gres`: one that asked for a GPU held it at 0% for hours, and RCI
+  emails about (and lowers the priority of) any GPU under 20% for an hour. The GPU job waits for it as on
+  SeaWulf. Each download attempt is capped at an hour, because a file can stall for hours with no error.
+  (RCI also allows downloads on the login node, in `tmux`; `slurm/download_login.sh.tmpl` is that script.)
 - `--after JOBID` makes a run wait for another job (e.g. other runs) without submitting a download.
 - Envs: `envs/vllm` (vLLM 0.34.0) and `envs/vllm-nightly` (Ergo, not in a vLLM release yet), built with
   `python3 -m venv` from `/lustre/nvwulf/software/miniconda3/bin/python3`, then `pip install vllm` and

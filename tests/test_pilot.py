@@ -223,8 +223,8 @@ def test_nvwulf_jobs(tmp_path, anchors_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     download, run = out.split("===== run job")
     home = "/lustre/nvwulf/projects/SchaferGroup-nvwulf/model-runner"
-    # no download job: on NVwulf it would hold a GPU at 0% (RCI flags that); the login node downloads instead
-    assert "===== download login-node script" in download and "#SBATCH" not in download
+    # a download job on b40x4 that asks for no GPU: one held at 0% gets flagged by RCI
+    assert "===== download job" in download and "#SBATCH -p b40x4" in download
     assert "--gres" not in download and "timeout 1h" in download and "-m modelrunner download" in download
     assert "HF_HOME=" + os.path.join(home, "hf") in run
     assert "-p h200x8" in run and "--gres=gpu:8" in run and "-c 56" in run and "--mem=1280G" in run
