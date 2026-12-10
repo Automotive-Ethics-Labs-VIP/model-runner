@@ -105,9 +105,10 @@ download and run jobs on a CPU partition, to check the plumbing without waiting 
 NVwulf has H200 141 GB GPUs (4 or 8 per node). model-runner detects it from `/lustre/nvwulf` (or set
 `MODELRUNNER_CLUSTER=nvwulf`) and then uses account `pn_wosc091525n`, `h200x4` / `h200x8`, and the group's
 project space `/lustre/nvwulf/projects/SchaferGroup-nvwulf/model-runner` for envs, logs, runs and the model
-cache (it has a 5 TB group quota). That does not escape the 20 GB per-user quota: Lustre counts every file you own
-against it, project space included, and the pilot's weights put it at 2.2 TB of 20 GB (Dec 5). No block so far, but
-ask RCI before relying on that. Things learned the hard way:
+cache (it has a 5 TB group quota). Only home counts against NVwulf's 20 GB per-user quota (RCI, ticket #266023), so
+nothing model-runner writes there counts. `lfs quota -u` is unreliable on NVwulf: it counts project-space files too
+and showed 2.2 TB of 20 GB with no block. Check home with `du -sh /lustre/nvwulf/home/$USER`. Things learned the
+hard way:
 
 - Jobs ask for 7 CPUs and 160 GB per GPU; `--mem=0` (whole node) breaks the partition's QOS memory limit.
 - `h200x4` is the busy partition (a 4-GPU job was estimated 40 h out); `--partition h200x8` often starts

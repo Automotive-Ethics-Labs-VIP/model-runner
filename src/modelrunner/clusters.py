@@ -3,7 +3,7 @@
 SeaWulf: A100 80 GB, at most 4 per node.
 NVwulf:  H200 141 GB, 4 or 8 per node. Jobs ask for CPUs and memory per GPU: --mem=0 (whole node) breaks
          the partition's QOS memory limit, and at most 62 CPUs per node are allowed. The 20 GB per-user
-         quota covers all of /lustre, so runs, logs, envs and the model cache live in the project space.
+         quota covers home only, so runs, logs, envs and the model cache live in the project space.
          h200x4 is the most contended partition: a 4-GPU job often starts sooner on h200x8 (--partition).
 """
 import os
